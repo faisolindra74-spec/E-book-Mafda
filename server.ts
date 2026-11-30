@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
-import { createServer as createViteServer } from 'vite';
 import { ensureSeeded } from './src/db/seed.ts';
 import { authRouter } from './src/server/routes/auth.ts';
 import { adminRouter } from './src/server/routes/admin.ts';
@@ -12,7 +11,7 @@ import { learningRouter } from './src/server/routes/learning.ts';
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '15mb' }));
@@ -40,9 +39,15 @@ async function startServer() {
   app.use('/api', ebooksRouter);
   app.use('/api', learningRouter);
 
+  // Explicit JSON 404 handler for unknown API paths (never return HTML for /api/*)
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,

@@ -16,7 +16,7 @@ import {
   favorites,
   schoolSettings,
 } from '../../db/schema.ts';
-import { requireAuth, requireRole, AuthRequest } from '../../middleware/auth.ts';
+import { requireAuth, requireRole, type AuthRequest } from '../../middleware/auth.ts';
 import {
   UPLOAD_DIR,
   signFileUrl,

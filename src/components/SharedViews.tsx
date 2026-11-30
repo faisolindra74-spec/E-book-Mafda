@@ -148,8 +148,8 @@ export const SharedViews: React.FC<SharedViewsProps> = ({
     e.preventDefault();
     setErr('');
     setMsg('');
-    if (passForm.newPassword.length < 6) {
-      setErr('Kata sandi baru minimal 6 karakter.');
+    if (passForm.newPassword.length < 8) {
+      setErr('Kata sandi baru minimal 8 karakter.');
       return;
     }
     if (passForm.newPassword !== passForm.confirmPassword) {

@@ -1,9 +1,14 @@
-import { Request, Response, NextFunction } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { users, roles, profiles, teachers, students, classes } from '../db/schema.ts';
 import { adminAuth } from '../lib/firebase-admin.ts';
-import { hashPassword, verifySessionToken } from '../server/security.ts';
+import {
+  SESSION_COOKIE_NAME,
+  hashPassword,
+  parseCookies,
+  verifySessionToken,
+} from '../server/security.ts';
 
 export type RoleName = 'admin' | 'guru' | 'siswa';
 
@@ -13,6 +18,7 @@ export interface AuthUserContext {
   username: string;
   email: string;
   role: RoleName;
+  mustChangePassword: boolean;
   fullName: string;
   pseudonym: string;
   avatarUrl: string;
@@ -32,6 +38,7 @@ export interface AuthRequest extends Request {
 }
 
 const ADMIN_OWNER_EMAIL = 'faisolindra74@gmail.com';
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export async function loadAuthUserById(userId: number): Promise<AuthUserContext | null> {
   const rows = await db
@@ -56,6 +63,7 @@ export async function loadAuthUserById(userId: number): Promise<AuthUserContext 
     username: user.username,
     email: user.email,
     role: roleName,
+    mustChangePassword: Boolean(user.mustChangePassword),
     fullName: profile?.fullName || user.username,
     pseudonym: profile?.pseudonym || `Santri_${user.id}`,
     avatarUrl: profile?.avatarUrl || '',
@@ -85,7 +93,11 @@ export async function loadAuthUserById(userId: number): Promise<AuthUserContext 
   return ctx;
 }
 
-async function resolveFirebaseUser(uid: string, email: string, displayName?: string): Promise<AuthUserContext | null> {
+export async function resolveFirebaseUser(
+  uid: string,
+  email: string,
+  displayName?: string
+): Promise<AuthUserContext | null> {
   const normalizedEmail = email.toLowerCase();
   const existingByUid = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
   if (existingByUid[0]) {
@@ -101,7 +113,8 @@ async function resolveFirebaseUser(uid: string, email: string, displayName?: str
     return loadAuthUserById(existingByEmail[0].id);
   }
 
-  // Auto-link owner email as Admin; other Google accounts must be registered by Admin unless owner
+  // Only the verified application owner email can auto-link as Admin;
+  // other Google accounts must be registered beforehand by an Admin (no self-elevation).
   if (normalizedEmail !== ADMIN_OWNER_EMAIL) {
     return null;
   }
@@ -118,6 +131,7 @@ async function resolveFirebaseUser(uid: string, email: string, displayName?: str
       passwordHash: hashPassword(uid + Date.now()),
       roleId: roleRow[0].id,
       isActive: true,
+      mustChangePassword: false,
       lastLoginAt: new Date(),
     })
     .onConflictDoUpdate({
@@ -139,12 +153,46 @@ async function resolveFirebaseUser(uid: string, email: string, displayName?: str
   return loadAuthUserById(user.id);
 }
 
+function hasValidCsrfHeader(req: Request): boolean {
+  if (req.headers['x-requested-with'] === 'XMLHttpRequest') return true;
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] as string) || req.headers.host;
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host;
+      if (originHost === host.split(',')[0].trim()) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  let token = '';
+  let authenticatedViaCookie = false;
+
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice('Bearer '.length).trim();
+  } else {
+    const cookies = parseCookies(req.headers.cookie);
+    if (cookies[SESSION_COOKIE_NAME]) {
+      token = cookies[SESSION_COOKIE_NAME];
+      authenticatedViaCookie = true;
+    }
+  }
+
+  if (!token) {
     return res.status(401).json({ error: 'Sesi tidak ditemukan. Silakan masuk terlebih dahulu.' });
   }
-  const token = authHeader.slice('Bearer '.length).trim();
+
+  // CSRF check for cookie-only mutating requests
+  if (authenticatedViaCookie && MUTATING_METHODS.has(req.method.toUpperCase())) {
+    if (!hasValidCsrfHeader(req)) {
+      return res.status(403).json({ error: 'Permintaan ditolak demi keamanan sesi (CSRF).' });
+    }
+  }
 
   try {
     // 1. Custom signed session token

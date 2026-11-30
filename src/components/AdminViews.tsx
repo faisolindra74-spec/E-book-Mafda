@@ -242,7 +242,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({
             role: isTeacher ? 'guru' : 'siswa',
             ...userForm,
             username: isTeacher ? userForm.username : userForm.nis || userForm.username,
-            password: userForm.password || 'madrasah123',
+            password: userForm.password.trim() || undefined,
           },
         });
         setMsg(res.message);
@@ -392,7 +392,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({
             )}
             <input
               type="password"
-              placeholder="Kata Sandi Awal (default: madrasah123)"
+              placeholder="Kata Sandi Awal (opsional, otomatis acak)"
               value={userForm.password}
               onChange={(e) => setUserForm((p) => ({ ...p, password: e.target.value }))}
               className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
@@ -483,7 +483,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({
                             onClick={async () => {
                               const res = await apiRequest<{ message: string }>(
                                 `/admin/users/${u.id}/reset-password`,
-                                { method: 'POST', body: { newPassword: 'madrasah123' } }
+                                { method: 'POST', body: {} }
                               );
                               setMsg(res.message);
                             }}

@@ -36,6 +36,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // First-time Super Admin activation form (only shown if no active admin exists)
+  const [setupFullName, setSetupFullName] = useState('Administrator Madrasah');
+  const [setupEmail, setSetupEmail] = useState('admin@mafatihulhuda.sch.id');
+  const [setupPassword, setSetupPassword] = useState('');
+  const [setupConfirm, setSetupConfirm] = useState('');
+
   // Forgot password modal state
   const [showForgot, setShowForgot] = useState(false);
   const [forgotId, setForgotId] = useState('');
@@ -64,17 +70,48 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
   };
 
+  const handleSetupAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (setupPassword.length < 8) {
+      setError('Kata sandi Super Admin minimal 8 karakter.');
+      return;
+    }
+    if (setupPassword !== setupConfirm) {
+      setError('Konfirmasi kata sandi tidak cocok.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ token: string; user: AuthUser }>('/auth/setup-admin', {
+        method: 'POST',
+        body: {
+          fullName: setupFullName.trim(),
+          email: setupEmail.trim(),
+          password: setupPassword,
+        },
+      });
+      setAuthToken(res.token);
+      onAuthenticated(res.user, res.token);
+    } catch (err: any) {
+      setError(err.message || 'Gagal mengaktifkan akun Super Admin awal.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     setError('');
     setLoading(true);
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await cred.user.getIdToken();
-      setAuthToken(idToken);
-      const me = await apiRequest<{ user: AuthUser }>('/auth/me', {
-        tokenOverride: idToken,
+      const res = await apiRequest<{ token: string; user: AuthUser }>('/auth/firebase-session', {
+        method: 'POST',
+        body: { idToken },
       });
-      onAuthenticated(me.user, idToken);
+      setAuthToken(res.token);
+      onAuthenticated(res.user, res.token);
     } catch (err: any) {
       setAuthToken(null);
       setError(
@@ -105,25 +142,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
   };
 
-  const quickFillDemo = (id: string, pass: string) => {
-    setIdentifier(id);
-    setPassword(pass);
-    setError('');
-  };
-
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAF9] dark:bg-[#0B1210] text-slate-900 dark:text-slate-100">
       {/* Top Bar: 3 clean zones */}
       <header className="w-full border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-[#111B18]/90 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-6 py-3.5">
-          <div className="flex items-center gap-3 shrink-0">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 sm:gap-6 px-4 sm:px-6 py-3.5">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <img
               src={settings.logoUrl}
               alt={`Logo ${settings.schoolName}`}
               referrerPolicy="no-referrer"
-              className="h-9 w-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
+              className="h-9 w-9 shrink-0 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
             />
-            <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+            <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white truncate">
               {settings.appName}
             </span>
           </div>
@@ -193,160 +224,220 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </div>
         </section>
 
-        {/* Right Login Form Panel */}
+        {/* Right Login / Initial Super Admin Setup Panel */}
         <section className="lg:col-span-5 flex flex-col justify-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B18] p-6 sm:p-8">
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              Portal Autentikasi Madrasah
-            </p>
-            <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Masuk ke Akun Anda
-            </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Siswa menggunakan NIS atau NISN. Guru dan Admin menggunakan username atau email resmi.
-            </p>
-          </div>
+          {settings.adminSetupRequired ? (
+            <>
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                  Inisialisasi Keamanan Madrasah
+                </p>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  Aktivasi Super Admin Awal
+                </h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  Tetapkan kata sandi awal untuk akun <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-200">admin</span>. Formulir ini otomatis terkunci permanen setelah aktivasi berhasil.
+                </p>
+              </div>
 
-          {error && (
-            <div
-              role="alert"
-              className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300"
-            >
-              {error}
-            </div>
-          )}
+              {error && (
+                <div
+                  role="alert"
+                  className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                  {error}
+                </div>
+              )}
 
-          <form onSubmit={handleLogin} className="mt-6 space-y-4">
-            <div>
-              <label
-                htmlFor="login-identifier"
-                className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+              <form onSubmit={handleSetupAdmin} className="mt-6 space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    Username Super Admin
+                  </label>
+                  <input
+                    type="text"
+                    value="admin"
+                    disabled
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/70 px-3.5 py-2.5 text-sm font-mono-num text-slate-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    Nama Lengkap Admin
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={setupFullName}
+                    onChange={(e) => setSetupFullName(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    Email Resmi Admin
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={setupEmail}
+                    onChange={(e) => setSetupEmail(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    Kata Sandi Super Admin (min. 8 karakter)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={setupPassword}
+                    onChange={(e) => setSetupPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi kuat"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    Konfirmasi Kata Sandi
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={setupConfirm}
+                    onChange={(e) => setSetupConfirm(e.target.value)}
+                    placeholder="Ulangi kata sandi"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full rounded-lg bg-emerald-700 py-2.5 px-4 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors"
+                >
+                  {loading ? 'Mengaktifkan akun...' : 'Aktifkan Akun Super Admin'}
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  Portal Autentikasi Madrasah
+                </p>
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  Masuk ke Akun Anda
+                </h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  Siswa menggunakan NIS atau NISN. Guru dan Admin menggunakan username atau email resmi.
+                </p>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                  {error}
+                </div>
+              )}
+
+              <form onSubmit={handleLogin} className="mt-6 space-y-4">
+                <div>
+                  <label
+                    htmlFor="login-identifier"
+                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Username / NIS / NISN / Email
+                  </label>
+                  <div className="relative">
+                    <UserIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                    <input
+                      id="login-identifier"
+                      type="text"
+                      autoComplete="username"
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="Masukkan Username, NIS, NISN, atau Email"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="login-password"
+                      className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      Kata Sandi
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowForgot(true);
+                        setForgotResult('');
+                      }}
+                      className="text-xs font-medium text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
+                    >
+                      Lupa kata sandi?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                    <input
+                      id="login-password"
+                      type={showPass ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Masukkan kata sandi"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-11 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                      onClick={() => setShowPass((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    >
+                      {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full rounded-lg bg-emerald-700 py-2.5 px-4 text-sm font-semibold text-white hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 disabled:opacity-60 transition-colors"
+                >
+                  {loading ? 'Memverifikasi akun...' : 'Masuk ke Platform'}
+                </button>
+              </form>
+
+              <div className="my-5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+                <span className="text-xs text-slate-400">atau</span>
+                <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              </div>
+
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleGoogleSignIn}
+                className="w-full inline-flex items-center justify-center gap-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 py-2.5 px-4 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
               >
-                Username / NIS / NISN / Email
-              </label>
-              <div className="relative">
-                <UserIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                <input
-                  id="login-identifier"
-                  type="text"
-                  autoComplete="username"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="Contoh: 2025001 atau guru.ahmad"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-                />
-              </div>
-            </div>
+                <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                Masuk dengan Google Madrasah
+              </button>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="login-password"
-                  className="block text-sm font-medium text-slate-700 dark:text-slate-300"
-                >
-                  Kata Sandi
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowForgot(true);
-                    setForgotResult('');
-                  }}
-                  className="text-xs font-medium text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
-                >
-                  Lupa kata sandi?
-                </button>
-              </div>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                <input
-                  id="login-password"
-                  type={showPass ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Masukkan kata sandi"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-11 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-                />
-                <button
-                  type="button"
-                  aria-label={showPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                  onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                >
-                  {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-lg bg-emerald-700 py-2.5 px-4 text-sm font-semibold text-white hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 disabled:opacity-60 transition-colors"
-            >
-              {loading ? 'Memverifikasi akun...' : 'Masuk ke Platform'}
-            </button>
-          </form>
-
-          <div className="my-5 flex items-center gap-3">
-            <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-            <span className="text-xs text-slate-400">atau</span>
-            <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-          </div>
-
-          <button
-            type="button"
-            disabled={loading}
-            onClick={handleGoogleSignIn}
-            className="w-full inline-flex items-center justify-center gap-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 py-2.5 px-4 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-          >
-            <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-            Masuk dengan Google Madrasah
-          </button>
-
-          {/* Controlled Demo Testing Panel (can be disabled by Admin before official production rollout) */}
-          {settings.demoModeEnabled && (
-            <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
-              <div className="flex items-center justify-between gap-2 mb-2.5">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Akun Demo Lingkungan Pengujian
-                </span>
-                <span className="text-[11px] text-amber-700 dark:text-amber-400">
-                  Dapat dinonaktifkan di Pengaturan Admin
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => quickFillDemo('admin', 'admin123')}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 px-2.5 py-2 text-left hover:border-emerald-600 transition-colors"
-                >
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white">Admin</p>
-                  <p className="text-[11px] text-slate-500 font-mono-num truncate">admin</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickFillDemo('guru.ahmad', 'guru123')}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 px-2.5 py-2 text-left hover:border-emerald-600 transition-colors"
-                >
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white">Guru</p>
-                  <p className="text-[11px] text-slate-500 font-mono-num truncate">guru.ahmad</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickFillDemo('2025001', 'siswa123')}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 px-2.5 py-2 text-left hover:border-emerald-600 transition-colors"
-                >
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white">Siswa</p>
-                  <p className="text-[11px] text-slate-500 font-mono-num truncate">2025001</p>
-                </button>
-              </div>
-            </div>
+              <p className="mt-6 text-xs text-slate-500 dark:text-slate-400 text-center">
+                Pendaftaran dan pengelolaan akun dilakukan oleh Operator/Admin {settings.schoolName}.
+              </p>
+            </>
           )}
-
-          <p className="mt-5 text-xs text-slate-500 dark:text-slate-400 text-center">
-            Pendaftaran akun baru dikelola oleh Operator/Admin {settings.schoolName}.
-          </p>
         </section>
       </main>
 

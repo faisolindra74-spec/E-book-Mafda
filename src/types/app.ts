@@ -6,6 +6,7 @@ export interface AuthUser {
   username: string;
   email: string;
   role: RoleName;
+  mustChangePassword?: boolean;
   fullName: string;
   pseudonym: string;
   avatarUrl: string;
@@ -33,6 +34,7 @@ export interface SchoolSettings {
   leaderboardEnabled: boolean;
   demoModeEnabled: boolean;
   aiAssistantEnabled: boolean;
+  adminSetupRequired?: boolean;
 }
 
 export interface Subject {

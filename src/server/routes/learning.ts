@@ -23,15 +23,15 @@ import {
   achievements,
   schoolSettings,
 } from '../../db/schema.ts';
-import { requireAuth, requireRole, AuthRequest } from '../../middleware/auth.ts';
+import { requireAuth, requireRole, type AuthRequest } from '../../middleware/auth.ts';
 import {
   evaluateQuestionAnswer,
   calculateNormalizedScore,
   calculateLevelFromXp,
-  QuestionType,
+  type QuestionType,
 } from '../../utils/scoring.ts';
 import { logActivity, notifyUser, notifyRole, awardXp, grantAchievementIfNew } from '../helpers.ts';
-import { runAiLearningAssistant, AiAssistMode } from '../ai.ts';
+import { runAiLearningAssistant, type AiAssistMode } from '../ai.ts';
 import { resignStoredFileUrl } from '../security.ts';
 
 export const learningRouter = Router();

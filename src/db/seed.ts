@@ -33,7 +33,7 @@ import {
   activityLogs,
   schoolSettings,
 } from './schema.ts';
-import { hashPassword } from '../server/security.ts';
+import { generateTemporaryPassword, hashPassword } from '../server/security.ts';
 
 let seedPromise: Promise<void> | null = null;
 
@@ -133,15 +133,20 @@ async function runSeedIfEmpty() {
 
   const subjectByCode = new Map(insertedSubjects.map((s) => [s.code, s.id]));
 
-  // 5. Users & Profiles (Demo environment accounts)
+  // 5. Users & Profiles
+  // Initial Super Admin uses ADMIN_INITIAL_PASSWORD from secure environment Secrets if provided,
+  // otherwise starts unclaimed until activated once via POST /api/auth/setup-admin.
+  const configuredAdminPass = String(process.env.ADMIN_INITIAL_PASSWORD || '').trim();
+  const hasConfiguredAdminPass = configuredAdminPass.length >= 8;
   const [adminUser] = await db
     .insert(users)
     .values({
       username: 'admin',
       email: 'admin@mafatihulhuda.sch.id',
-      passwordHash: hashPassword('admin123'),
+      passwordHash: hasConfiguredAdminPass ? hashPassword(configuredAdminPass) : '!UNCLAIMED!',
       roleId: roleMap.get('admin')!,
-      isActive: true,
+      isActive: hasConfiguredAdminPass,
+      mustChangePassword: true,
     })
     .returning();
 
@@ -151,16 +156,18 @@ async function runSeedIfEmpty() {
       {
         username: 'guru.ahmad',
         email: 'ahmad.hidayat@mafatihulhuda.sch.id',
-        passwordHash: hashPassword('guru123'),
+        passwordHash: hashPassword(generateTemporaryPassword()),
         roleId: roleMap.get('guru')!,
         isActive: true,
+        mustChangePassword: true,
       },
       {
         username: 'guru.siti',
         email: 'siti.rahmawati@mafatihulhuda.sch.id',
-        passwordHash: hashPassword('guru123'),
+        passwordHash: hashPassword(generateTemporaryPassword()),
         roleId: roleMap.get('guru')!,
         isActive: true,
+        mustChangePassword: true,
       },
     ])
     .returning();
@@ -171,23 +178,26 @@ async function runSeedIfEmpty() {
       {
         username: '2025001',
         email: 'zaki.pratama@siswa.mafatihulhuda.sch.id',
-        passwordHash: hashPassword('siswa123'),
+        passwordHash: hashPassword(generateTemporaryPassword()),
         roleId: roleMap.get('siswa')!,
         isActive: true,
+        mustChangePassword: true,
       },
       {
         username: '2025002',
         email: 'aisyah.nurul@siswa.mafatihulhuda.sch.id',
-        passwordHash: hashPassword('siswa123'),
+        passwordHash: hashPassword(generateTemporaryPassword()),
         roleId: roleMap.get('siswa')!,
         isActive: true,
+        mustChangePassword: true,
       },
       {
         username: '2025003',
         email: 'fajar.maulana@siswa.mafatihulhuda.sch.id',
-        passwordHash: hashPassword('siswa123'),
+        passwordHash: hashPassword(generateTemporaryPassword()),
         roleId: roleMap.get('siswa')!,
         isActive: true,
+        mustChangePassword: true,
       },
     ])
     .returning();

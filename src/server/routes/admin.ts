@@ -22,8 +22,12 @@ import {
   quizzes,
   assignments,
 } from '../../db/schema.ts';
-import { requireAuth, requireRole, AuthRequest } from '../../middleware/auth.ts';
-import { hashPassword, isValidHttpOrLocalUrl } from '../security.ts';
+import { requireAuth, requireRole, type AuthRequest } from '../../middleware/auth.ts';
+import {
+  generateTemporaryPassword,
+  hashPassword,
+  isValidHttpOrLocalUrl,
+} from '../security.ts';
 import { logActivity } from '../helpers.ts';
 import { promoteGradeLevel } from '../../utils/scoring.ts';
 
@@ -281,11 +285,16 @@ adminRouter.post('/admin/users', requireAuth, requireRole('admin'), async (req: 
     const fullName = String(req.body?.fullName || '').trim();
     const username = String(req.body?.username || '').trim();
     const email = String(req.body?.email || '').trim().toLowerCase();
-    const password = String(req.body?.password || 'madrasah123');
+    const rawPassword = String(req.body?.password || '').trim();
+    const generatedTemp = !rawPassword;
+    const password = rawPassword || generateTemporaryPassword();
     const phone = String(req.body?.phone || '').trim();
 
     if (!fullName || !username || !email) {
       return res.status(400).json({ error: 'Nama lengkap, username/NIS, dan email wajib diisi.' });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ error: 'Kata sandi awal minimal 8 karakter.' });
     }
 
     const [roleRow] = await db.select().from(roles).where(eq(roles.name, roleName)).limit(1);
@@ -301,6 +310,7 @@ adminRouter.post('/admin/users', requireAuth, requireRole('admin'), async (req: 
         passwordHash: hashPassword(password),
         roleId: roleRow.id,
         isActive: true,
+        mustChangePassword: true,
       })
       .returning();
 
@@ -355,7 +365,13 @@ adminRouter.post('/admin/users', requireAuth, requireRole('admin'), async (req: 
       details: `Menambahkan akun ${roleName}: ${fullName} (${username})`,
     });
 
-    return res.status(201).json({ id: created.id, message: 'Akun berhasil dibuat.' });
+    return res.status(201).json({
+      id: created.id,
+      temporaryPassword: generatedTemp ? password : undefined,
+      message: generatedTemp
+        ? `Akun berhasil dibuat. Kata sandi sementara (wajib diganti saat masuk): ${password}`
+        : 'Akun berhasil dibuat. Pengguna wajib mengganti kata sandi saat masuk pertama kali.',
+    });
   } catch (err: unknown) {
     console.error('Create user error:', err);
     const msg =
@@ -372,12 +388,26 @@ adminRouter.patch('/admin/users/:id', requireAuth, requireRole('admin'), async (
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'ID tidak valid.' });
 
+    const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!targetUser) {
+      return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+    }
+
     const updates: Partial<typeof users.$inferInsert> = { updatedAt: new Date() };
-    if (typeof req.body?.isActive === 'boolean') updates.isActive = req.body.isActive;
+    if (typeof req.body?.isActive === 'boolean') {
+      if (id === req.authUser!.id && req.body.isActive === false) {
+        return res.status(400).json({ error: 'Tidak dapat menonaktifkan akun Admin Anda sendiri.' });
+      }
+      updates.isActive = req.body.isActive;
+    }
     if (req.body?.email) updates.email = String(req.body.email).trim().toLowerCase();
     if (req.body?.roleName) {
       const [r] = await db.select().from(roles).where(eq(roles.name, String(req.body.roleName))).limit(1);
-      if (r) updates.roleId = r.id;
+      if (!r) return res.status(400).json({ error: 'Role tidak valid.' });
+      if (id === req.authUser!.id && r.name !== 'admin') {
+        return res.status(400).json({ error: 'Tidak dapat menurunkan role akun Admin Anda sendiri.' });
+      }
+      updates.roleId = r.id;
     }
 
     await db.update(users).set(updates).where(eq(users.id, id));
@@ -429,7 +459,7 @@ adminRouter.patch('/admin/users/:id', requireAuth, requireRole('admin'), async (
   }
 });
 
-// Reset User Password
+// Reset User Password (generates a secure temporary password and requires password change)
 adminRouter.post(
   '/admin/users/:id/reset-password',
   requireAuth,
@@ -437,13 +467,21 @@ adminRouter.post(
   async (req: AuthRequest, res) => {
     try {
       const id = Number(req.params.id);
-      const newPassword = String(req.body?.newPassword || 'madrasah123');
-      if (newPassword.length < 6) {
-        return res.status(400).json({ error: 'Kata sandi minimal 6 karakter.' });
+      if (!Number.isFinite(id)) {
+        return res.status(400).json({ error: 'ID pengguna tidak valid.' });
+      }
+      const supplied = String(req.body?.newPassword || '').trim();
+      const newPassword = supplied || generateTemporaryPassword();
+      if (newPassword.length < 8) {
+        return res.status(400).json({ error: 'Kata sandi baru minimal 8 karakter.' });
       }
       await db
         .update(users)
-        .set({ passwordHash: hashPassword(newPassword), updatedAt: new Date() })
+        .set({
+          passwordHash: hashPassword(newPassword),
+          mustChangePassword: true,
+          updatedAt: new Date(),
+        })
         .where(eq(users.id, id));
 
       await logActivity({
@@ -451,10 +489,13 @@ adminRouter.post(
         action: 'RESET_PASSWORD',
         entityType: 'user',
         entityId: id,
-        details: `Mereset kata sandi pengguna ID #${id}.`,
+        details: `Mereset kata sandi pengguna ID #${id} (wajib ganti saat login).`,
       });
 
-      return res.json({ message: `Kata sandi berhasil direset menjadi: ${newPassword}` });
+      return res.json({
+        temporaryPassword: newPassword,
+        message: `Kata sandi sementara dibuat (wajib diganti saat login): ${newPassword}`,
+      });
     } catch (err) {
       console.error('Reset password error:', err);
       return res.status(500).json({ error: 'Gagal mereset kata sandi.' });
@@ -510,7 +551,8 @@ adminRouter.post(
         const email =
           String(row.email || '').trim().toLowerCase() ||
           `${username.replace(/[^a-z0-9]/gi, '').toLowerCase()}@mafatihulhuda.sch.id`;
-        const password = String(row.password || 'madrasah123');
+        const rawRowPass = String(row.password || '').trim();
+        const password = rawRowPass.length >= 8 ? rawRowPass : generateTemporaryPassword();
         if (!fullName || !username) {
           skipped++;
           continue;
@@ -524,6 +566,7 @@ adminRouter.post(
               passwordHash: hashPassword(password),
               roleId: roleRow.id,
               isActive: true,
+              mustChangePassword: true,
             })
             .returning();
 
