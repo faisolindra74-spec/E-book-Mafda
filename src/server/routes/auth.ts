@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { eq, or } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { users, profiles, students, schoolSettings } from '../../db/schema.ts';
-import { hashPassword, verifyPassword, signSessionToken } from '../security.ts';
+import { hashPassword, verifyPassword, signSessionToken, resignStoredFileUrl } from '../security.ts';
 import { requireAuth, loadAuthUserById, AuthRequest } from '../../middleware/auth.ts';
 import { logActivity, notifyRole } from '../helpers.ts';
 
@@ -12,7 +12,7 @@ export const authRouter = Router();
 authRouter.get('/public/settings', async (_req, res) => {
   try {
     const rows = await db.select().from(schoolSettings).limit(1);
-    const settings = rows[0] || {
+    const raw = rows[0] || {
       schoolName: 'MA Mafatihul Huda Cipari, Cilacap',
       appName: 'E-Book MA Mafatihul Huda',
       address: 'Jl. Raya Cipari, Kec. Cipari, Kab. Cilacap, Jawa Tengah',
@@ -24,6 +24,11 @@ authRouter.get('/public/settings', async (_req, res) => {
       leaderboardEnabled: true,
       demoModeEnabled: true,
       aiAssistantEnabled: true,
+    };
+    const settings = {
+      ...raw,
+      logoUrl: resignStoredFileUrl(raw.logoUrl),
+      bannerUrl: resignStoredFileUrl(raw.bannerUrl),
     };
     return res.json(settings);
   } catch (err) {

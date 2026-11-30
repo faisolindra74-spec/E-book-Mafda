@@ -32,6 +32,7 @@ import {
 } from '../../utils/scoring.ts';
 import { logActivity, notifyUser, notifyRole, awardXp, grantAchievementIfNew } from '../helpers.ts';
 import { runAiLearningAssistant, AiAssistMode } from '../ai.ts';
+import { resignStoredFileUrl } from '../security.ts';
 
 export const learningRouter = Router();
 
@@ -312,13 +313,18 @@ learningRouter.get('/student/dashboard', requireAuth, async (req: AuthRequest, r
         ? Math.round(progRows.reduce((a, b) => a + b.percentComplete, 0) / progRows.length)
         : 0;
 
+    const signedProgRows = progRows.map((p) => ({
+      ...p,
+      coverUrl: resignStoredFileUrl(p.coverUrl),
+    }));
+
     return res.json({
       profile: {
         ...profileRow,
         ...levelInfo,
       },
-      lastRead: progRows[0] || null,
-      readingHistory: progRows,
+      lastRead: signedProgRows[0] || null,
+      readingHistory: signedProgRows,
       avgProgress,
       pendingAssignments,
       recentGrades: myGrades,
@@ -951,16 +957,20 @@ learningRouter.get('/assignments', requireAuth, async (req: AuthRequest, res) =>
       const mySub = relatedSubs.find((s) => s.submission.studentId === user.id);
       return {
         ...assignment,
+        attachmentUrl: resignStoredFileUrl(assignment.attachmentUrl),
         subjectName: subjectName || 'Umum',
         className: className || `Kelas ${assignment.gradeLevel}`,
         teacherName: teacherName || 'Guru Madrasah',
-        mySubmission: mySub ? mySub.submission : null,
+        mySubmission: mySub
+          ? { ...mySub.submission, fileUrl: resignStoredFileUrl(mySub.submission.fileUrl) }
+          : null,
         submissionsCount: relatedSubs.length,
         submissions:
           user.role === 'siswa'
             ? []
             : relatedSubs.map((s) => ({
                 ...s.submission,
+                fileUrl: resignStoredFileUrl(s.submission.fileUrl),
                 studentName: s.studentName || 'Siswa',
                 nis: s.nis || '-',
               })),

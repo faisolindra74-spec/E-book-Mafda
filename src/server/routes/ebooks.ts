@@ -20,6 +20,7 @@ import { requireAuth, requireRole, AuthRequest } from '../../middleware/auth.ts'
 import {
   UPLOAD_DIR,
   signFileUrl,
+  resignStoredFileUrl,
   verifyFileSignature,
   safeResolveUploadPath,
 } from '../security.ts';
@@ -158,6 +159,8 @@ ebooksRouter.get('/ebooks', requireAuth, async (req: AuthRequest, res) => {
         const prog = progMap.get(ebook.id);
         return {
           ...ebook,
+          coverUrl: resignStoredFileUrl(ebook.coverUrl),
+          fileUrl: resignStoredFileUrl(ebook.fileUrl),
           subjectName: subjectName || 'Umum',
           subjectColor: subjectColor || '#047857',
           subjectCategory: subjectCategory || 'Umum',
@@ -249,6 +252,8 @@ ebooksRouter.get('/ebooks/:id', requireAuth, async (req: AuthRequest, res) => {
     return res.json({
       ebook: {
         ...row.ebook,
+        coverUrl: resignStoredFileUrl(row.ebook.coverUrl),
+        fileUrl: resignStoredFileUrl(row.ebook.fileUrl),
         subjectName: row.subjectName || 'Umum',
         subjectColor: row.subjectColor || '#047857',
       },

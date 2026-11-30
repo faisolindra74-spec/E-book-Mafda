@@ -2,15 +2,30 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
-
 export const UPLOAD_DIR = path.resolve(process.cwd(), 'uploads');
 if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
+
+function loadOrCreateSigningSecret(): string {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
+    return process.env.SESSION_SECRET;
+  }
+  const secretPath = path.join(UPLOAD_DIR, '.signing-key');
+  try {
+    if (fs.existsSync(secretPath)) {
+      const existing = fs.readFileSync(secretPath, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretPath, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const SESSION_SECRET = loadOrCreateSigningSecret();
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -67,7 +82,7 @@ export function verifySessionToken(token: string): SessionPayload | null {
   }
 }
 
-export function signFileUrl(filename: string, ttlSeconds = 3600): string {
+export function signFileUrl(filename: string, ttlSeconds = 60 * 60 * 24 * 7): string {
   const safeName = path.basename(filename);
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const sig = crypto
@@ -77,10 +92,24 @@ export function signFileUrl(filename: string, ttlSeconds = 3600): string {
   return `/api/files/${encodeURIComponent(safeName)}?exp=${exp}&sig=${sig}`;
 }
 
+export function resignStoredFileUrl(url: string | null | undefined, ttlSeconds = 60 * 60 * 24 * 7): string {
+  if (!url) return '';
+  const match = url.match(/^\/api\/files\/([^?]+)/);
+  if (!match) return url;
+  try {
+    const filename = decodeURIComponent(match[1]);
+    if (!filename || filename.startsWith('.')) return url;
+    return signFileUrl(filename, ttlSeconds);
+  } catch {
+    return url;
+  }
+}
+
 export function verifyFileSignature(filename: string, expStr: string, sig: string): boolean {
   const exp = Number(expStr);
   if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
   const safeName = path.basename(filename);
+  if (!safeName || safeName.startsWith('.')) return false;
   const expected = crypto
     .createHmac('sha256', SESSION_SECRET)
     .update(`${safeName}:${exp}`)
@@ -93,6 +122,7 @@ export function verifyFileSignature(filename: string, expStr: string, sig: strin
 
 export function safeResolveUploadPath(filename: string): string | null {
   const baseName = path.basename(filename);
+  if (!baseName || baseName.startsWith('.')) return null;
   const resolved = path.resolve(UPLOAD_DIR, baseName);
   if (!resolved.startsWith(UPLOAD_DIR + path.sep)) {
     return null;
