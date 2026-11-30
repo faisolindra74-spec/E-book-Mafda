@@ -1,0 +1,8 @@
+{
+  "name": "E-Book MA Mafatihul Huda",
+  "description": "Platform E-Book Interaktif dan pembelajaran digital modern untuk MA Mafatihul Huda Cipari, Cilacap.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
